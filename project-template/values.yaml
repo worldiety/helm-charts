@@ -22,6 +22,14 @@ temporaryVolumes:
 
 servePublicly: true
 
+# Choose how public traffic reaches the application: http-routes (default)
+# or ingress (for backward compatibility only)
+exposure: http-routes
+
+# Gateway referenced by ListenerSets when exposure is set to http-routes.
+# Its name and namespace are both expected to be main-gateway by default.
+mainGateway: main-gateway
+
 # Default "buildtype > PriorityClassName mapping
 # The values can be overwritten individually.
 priorityClasses:

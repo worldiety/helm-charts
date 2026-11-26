@@ -1,0 +1,151 @@
+{{- if and (not .Values.cronjob) .Values.servePublicly (eq .Values.exposure "http-routes") -}}
+{{- $fullName := include "project-template.fullname" . -}}
+{{- $namespace := include "project-template.namespace" . -}}
+{{- $labels := include "project-template.labels" . -}}
+{{- $buildtype := .Values.buildtype -}}
+{{- $defaultPaths := list (dict "path" "/" "port" 80) -}}
+{{- $mainHost := lower (include "project-template.domain" .) -}}
+{{- $mainEntry := dict "host" $mainHost "tls" true "paths" $defaultPaths "custom" false -}}
+{{- $hosts := list $mainEntry -}}
+{{- $seenHosts := dict $mainHost $mainEntry -}}
+{{- range .Values.customhosts -}}
+  {{- if and (eq .buildtype $buildtype) .host -}}
+    {{- $customHost := lower .host -}}
+    {{- $paths := $defaultPaths -}}
+    {{- if .paths -}}
+      {{- $paths = list -}}
+      {{- range .paths -}}
+        {{- $paths = append $paths (dict "path" (.path | default "/") "port" (.port | default 80)) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if hasKey $seenHosts $customHost -}}
+      {{- $existing := get $seenHosts $customHost -}}
+      {{- $merged := $existing.paths -}}
+      {{- range $newPath := $paths -}}
+        {{- $found := false -}}
+        {{- range $merged -}}
+          {{- if and (eq .path $newPath.path) (eq (toString .port) (toString $newPath.port)) -}}
+            {{- $found = true -}}
+          {{- end -}}
+        {{- end -}}
+        {{- if not $found -}}
+          {{- $merged = append $merged $newPath -}}
+        {{- end -}}
+      {{- end -}}
+      {{- $_ := set $existing "paths" $merged -}}
+    {{- else -}}
+      {{- $tls := true -}}
+      {{- if hasKey . "tls" -}}
+        {{- $tls = .tls -}}
+      {{- end -}}
+      {{- $entry := dict "host" $customHost "tls" $tls "paths" $paths "custom" true -}}
+      {{- $_ := set $seenHosts $customHost $entry -}}
+      {{- $hosts = append $hosts $entry -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $listenerSetName := $fullName -}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: ListenerSet
+metadata:
+  namespace: {{ $namespace }}
+  name: {{ $listenerSetName }}
+  labels:
+    {{- $labels | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  parentRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ .Values.mainGateway }}
+    namespace: {{ .Values.mainGateway }}
+  listeners:
+    {{- range $host := $hosts }}
+    {{- $hostHash := $host.host | sha256sum | trunc 8 }}
+    - name: http-{{ $hostHash }}
+      hostname: {{ $host.host | quote }}
+      port: 80
+      protocol: HTTP
+    {{- if $host.tls }}
+    - name: https-{{ $hostHash }}
+      hostname: {{ $host.host | quote }}
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: {{ $host.host | quote }}
+    {{- end }}
+    {{- end }}
+{{ range $host := $hosts }}
+{{- $hostHash := $host.host | sha256sum | trunc 8 -}}
+{{- $routeNameBase := $fullName -}}
+{{- if $host.custom -}}
+  {{- $routeNameBase = printf "%s-%s-custom" $fullName $host.host -}}
+{{- end }}
+{{- $routeName := include "project-template.httpRouteName" (dict "name" $routeNameBase "suffix" "") -}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: {{ $namespace }}
+  name: {{ $routeName }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: {{ $listenerSetName }}
+      namespace: {{ $namespace }}
+      sectionName: {{ if $host.tls }}https-{{ $hostHash }}{{ else }}http-{{ $hostHash }}{{ end }}
+  hostnames:
+    - {{ $host.host | quote }}
+  rules:
+    {{- range $host.paths }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .path | quote }}
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: {{ $fullName }}
+          port: {{ .port }}
+          weight: 1
+    {{- end }}
+{{- if $host.tls }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  namespace: {{ $namespace }}
+  name: {{ include "project-template.httpRouteName" (dict "name" $routeNameBase "suffix" "-http-redirect") }}
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: {{ $listenerSetName }}
+      namespace: {{ $namespace }}
+      sectionName: http-{{ $hostHash }}
+  hostnames:
+    - {{ $host.host | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+{{ end }}
+{{ end }}
+{{ end }}
