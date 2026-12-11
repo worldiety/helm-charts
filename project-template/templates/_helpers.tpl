@@ -10,6 +10,23 @@ If release name contains chart name it will be used as a full name.
 {{- end -}}
 
 {{/*
+Create a DNS-compatible HTTPRoute name, keeping it within the 63-character
+DNS label limit. A short hash preserves uniqueness when the name is truncated.
+*/}}
+{{- define "project-template.httpRouteName" -}}
+{{- $base := trimAll "-" (regexReplaceAll "[^a-z0-9-]+" (lower .name) "-") -}}
+{{- $suffix := regexReplaceAll "[^a-z0-9-]+" (lower .suffix) "-" -}}
+{{- $full := printf "%s%s" $base $suffix -}}
+{{- if le (len $full) 63 -}}
+{{- $full -}}
+{{- else -}}
+{{- $maxPrefix := int (sub 54 (len $suffix)) -}}
+{{- $prefix := trunc $maxPrefix $base | trimSuffix "-" -}}
+{{- printf "%s%s-%s" $prefix $suffix (sha256sum $full | trunc 8) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Create chart name and version as used by the chart label.
 */}}
 {{- define "project-template.chart" -}}

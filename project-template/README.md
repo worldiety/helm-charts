@@ -297,6 +297,27 @@ of the following options will be ignored.
 
 > **OPTIONAL** - Default: true
 
+#### exposure
+
+Choose whether the chart creates the existing NGINX Ingress resources or Gateway API
+`ListenerSet`/`HTTPRoute` resources. The default switches existing deployments to Gateway API.
+
+    exposure: http-routes # or ingress
+
+With `http-routes`, the chart creates HTTP and HTTPS listeners for the main hostname and
+the selected `customhosts`. TLS-enabled hosts get an HTTP-to-HTTPS redirect; custom hosts
+with `tls: false` are served over HTTP only.
+
+`mainGateway` configures the parent Gateway name and namespace (both default to
+`main-gateway`):
+
+    mainGateway: main-gateway
+
+HTTPRoutes do not receive the NGINX-specific annotations from the Ingress templates. The
+`cert-manager.io/cluster-issuer` annotation is set on the `ListenerSet` for TLS certificates.
+
+> **OPTIONAL** - Defaults: `exposure: http-routes`, `mainGateway: main-gateway`
+
 #### customhosts
 
 Every application has its own unique domain {NAME}-{NAMESPACE}.{CLUSTER-DOMAIN}, e.g.:
