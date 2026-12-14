@@ -16,7 +16,7 @@
 {{- end -}}
 {{- end -}}
 
-{{- if and (.Values.customhosts) (.Values.servePublicly) ($hasCustomDomains) -}}
+{{- if and (.Values.customhosts) (.Values.servePublicly) (eq .Values.exposure "ingress") ($hasCustomDomains) -}}
 {{range .Values.customhosts }}
 {{- if eq .buildtype $buildtype -}}
 ---

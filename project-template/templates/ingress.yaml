@@ -1,5 +1,5 @@
 {{- if not .Values.cronjob -}}
-{{- if .Values.servePublicly -}}
+{{- if and .Values.servePublicly (eq .Values.exposure "ingress") -}}
   {{- $buildtype := .Values.buildtype -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
